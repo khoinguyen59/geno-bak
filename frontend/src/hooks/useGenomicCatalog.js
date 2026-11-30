@@ -151,26 +151,10 @@ export function useGenomicCatalog({ account, getContracts, lang, chainEpoch = 0 
           chainNowSec = Number(latestBlock.timestamp);
         }
       } catch {}
-      // Query exact on-chain EIP-2981 RoyaltyPaid events once per sync, grouped by both dataId and (dataId, receiver) (ADD-01 / SC-13)
+      // Initialize empty RoyaltyPaid map first so catalog & licensed decrypt controls never stall behind slow historical eth_getLogs scans (INV-10).
       let royaltyWeiByDataId = new Map();
       let royaltyReceiversByDataId = new Map();
       let royaltySyncStatus = "ok";
-      try {
-        if (contracts.registry?.filters?.RoyaltyPaid) {
-          const royaltyEvents = await queryFilterChunked(
-            contracts.registry,
-            contracts.registry.filters.RoyaltyPaid(),
-            getDeploymentStartBlock(),
-            "latest"
-          );
-          const aggregated = aggregateRoyaltyPaidEvents(royaltyEvents);
-          royaltyWeiByDataId = aggregated.totalWeiByDataId;
-          royaltyReceiversByDataId = aggregated.receiverMapByDataId;
-        }
-      } catch (royaltyErr) {
-        royaltySyncStatus = "error";
-        console.warn("ADD-01: Failed to sync on-chain RoyaltyPaid events:", royaltyErr);
-      }
       if (fetchSeqRef.current !== mySeq) return;
       let items;
       if (typeof contracts.registry.getDataItemsPaginated === "function") {
@@ -241,7 +225,7 @@ export function useGenomicCatalog({ account, getContracts, lang, chainEpoch = 0 
           let ipfsMeta = null;
           let metadataVerificationStatus = hasAnchorHash ? "unverified" : "unanchored";
           let metadataSource = "unavailable";
-          if (raw.metadataCid) {
+          if (raw.metadataCid && statusNum !== 2) {
             try {
               const bytes = await retrieveFromIpfs(raw.metadataCid, undefined, {
                 fastCatalog: true,
@@ -553,6 +537,43 @@ export function useGenomicCatalog({ account, getContracts, lang, chainEpoch = 0 
         });
       } else {
         setRawPurchasedData([]);
+      }
+
+      // Hydrate exact on-chain EIP-2981 RoyaltyPaid breakdown AFTER catalog & licensed views are mounted (ADD-01 / SC-13)
+      const hasPaidActivity = mapped.some((d) => (d.accessCount || 0) > 0 || (d.reuseCount || 0) > 0);
+      if (hasPaidActivity && contracts.registry?.filters?.RoyaltyPaid) {
+        void (async () => {
+          let nextStatus = "ok";
+          let nextWeiMap = new Map();
+          let nextRecvMap = new Map();
+          try {
+            const royaltyEvents = await queryFilterChunked(
+              contracts.registry,
+              contracts.registry.filters.RoyaltyPaid(),
+              getDeploymentStartBlock(),
+              "latest"
+            );
+            const aggregated = aggregateRoyaltyPaidEvents(royaltyEvents);
+            nextWeiMap = aggregated.totalWeiByDataId;
+            nextRecvMap = aggregated.receiverMapByDataId;
+          } catch (royaltyErr) {
+            royaltySyncStatus = "error";
+            nextStatus = "error";
+            console.warn("ADD-01: Failed to sync on-chain RoyaltyPaid events:", royaltyErr);
+          }
+          if (fetchSeqRef.current !== mySeq) return;
+          const applyRoyalty = (entry) => ({
+            ...entry,
+            royaltySyncStatus: nextStatus,
+            accumulatedRoyalty:
+              nextStatus === "error"
+                ? null
+                : asSafeNumber(ethers.formatUnits(nextWeiMap.get(entry.dataId) || 0n, 18), 0),
+            royaltyWeiByReceiver: nextStatus === "error" ? null : (nextRecvMap.get(entry.dataId) || {}),
+          });
+          setRawDatasets((prev) => (prev || []).map(applyRoyalty));
+          setRawPurchasedData((prev) => (prev || []).map(applyRoyalty));
+        })();
       }
     } catch (err) {
       if (fetchSeqRef.current !== mySeq) return;

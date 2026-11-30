@@ -466,13 +466,35 @@ const BLOCK_RANGE_ERROR_PATTERNS = [
   /(?:block|eth_getlogs)\s+range\s+(?:is\s+too\s+large|too\s+wide|limit|exceed)/i,
   /max(?:imum)?\s+block\s+range/i,
   /\bmax range\b/i,
-  /limited\s+to\s+a\s+\d+\s+(?:block|range)/i,
+  /limited\s+to\s+(?:a\s+)?\d+\s*(?:block\s*)?(?:block|range)/i,
   /up\s+to\s+a\s+\d+\s+block\s+range/i,
   /too many (?:logs|results|events)/i,
   /eth_getlogs.*(?:range|limit|exceed)/i,
   /response\s+size.*exceed/i,
   /suggested\s+block\s+range/i
 ];
+
+export function extractProviderMaxBlockSpan(err) {
+  const msg = String(err?.shortMessage || err?.reason || err?.message || err || "");
+  if (!msg) return null;
+  const numMatch =
+    msg.match(/up\s+to\s+(?:a\s+)?(\d+)\s+block\s+range/i) ||
+    msg.match(/limited\s+to\s+(?:a\s+)?(\d+)\s*(?:block\s*)?(?:block|range)/i) ||
+    msg.match(/max(?:imum)?\s+block\s+range\s*(?:is|of|:)?\s*(\d+)/i);
+  if (numMatch) {
+    const parsed = Number(numMatch[1]);
+    if (Number.isInteger(parsed) && parsed >= 1) return parsed;
+  }
+  const hexHint = msg.match(/\[(0x[0-9a-fA-F]+)\s*,\s*(0x[0-9a-fA-F]+)\]/);
+  if (hexHint) {
+    const lo = Number(hexHint[1]);
+    const hi = Number(hexHint[2]);
+    if (Number.isFinite(lo) && Number.isFinite(hi) && hi >= lo) {
+      return Math.max(1, hi - lo + 1);
+    }
+  }
+  return null;
+}
 
 export function isBlockRangeLimitError(err) {
   const msg = String(err?.shortMessage || err?.reason || err?.message || err || "");
@@ -486,15 +508,48 @@ export function isBlockRangeLimitError(err) {
   return false;
 }
 
-async function queryWindowWithBisection(contract, filter, fromBlk, toBlk) {
+async function queryWindowWithBisection(contract, filter, fromBlk, toBlk, spanState = null) {
+  const requestedSpan = toBlk - fromBlk + 1;
+  if (spanState && spanState.maxSpan > 0 && requestedSpan > spanState.maxSpan) {
+    const subRanges = [];
+    for (let c = fromBlk; c <= toBlk; c += spanState.maxSpan) {
+      subRanges.push([c, Math.min(toBlk, c + spanState.maxSpan - 1)]);
+    }
+    const nested = await runWithConcurrency(
+      subRanges,
+      ([s, e]) => queryWindowWithBisection(contract, filter, s, e, spanState),
+      6
+    );
+    return nested.flat();
+  }
   try {
     const logs = await contract.queryFilter(filter, fromBlk, toBlk);
     return Array.isArray(logs) ? logs : [];
   } catch (err) {
     if (toBlk > fromBlk && isBlockRangeLimitError(err)) {
+      const suggestedSpan = extractProviderMaxBlockSpan(err);
+      if (suggestedSpan && suggestedSpan < requestedSpan) {
+        if (spanState) {
+          spanState.maxSpan = Math.min(spanState.maxSpan || suggestedSpan, suggestedSpan);
+        }
+        const subRanges = [];
+        for (let c = fromBlk; c <= toBlk; c += suggestedSpan) {
+          subRanges.push([c, Math.min(toBlk, c + suggestedSpan - 1)]);
+        }
+        const nested = await runWithConcurrency(
+          subRanges,
+          ([s, e]) => queryWindowWithBisection(contract, filter, s, e, spanState),
+          6
+        );
+        return nested.flat();
+      }
       const mid = fromBlk + Math.floor((toBlk - fromBlk) / 2);
-      const left = await queryWindowWithBisection(contract, filter, fromBlk, mid);
-      const right = await queryWindowWithBisection(contract, filter, mid + 1, toBlk);
+      const halfSpan = Math.max(1, mid - fromBlk + 1);
+      if (spanState) {
+        spanState.maxSpan = spanState.maxSpan > 0 ? Math.min(spanState.maxSpan, halfSpan) : halfSpan;
+      }
+      const left = await queryWindowWithBisection(contract, filter, fromBlk, mid, spanState);
+      const right = await queryWindowWithBisection(contract, filter, mid + 1, toBlk, spanState);
       return left.concat(right);
     }
     throw err;
@@ -504,7 +559,7 @@ async function queryWindowWithBisection(contract, filter, fromBlk, toBlk) {
 /**
  * Bounded-range eth_getLogs helper preventing public RPC block-range rejections.
  * Counts endpoints inclusively (endBlock - startBlock + 1 <= chunkSize -> single call,
- * zero overhead on local Hardhat) and adaptively bisects windows if a provider enforces
+ * zero overhead on local Hardhat) and adaptively bisects / shrinks windows if a provider enforces
  * a stricter range cap while rethrowing all non-range RPC errors verbatim (INVARIANT-07).
  * @param {object} contract - Ethers v6 Contract instance
  * @param {object|string} filter - Event filter or name
@@ -547,16 +602,20 @@ export async function queryFilterChunked(
     }
   }
   if (endBlock < startBlock) return [];
+  const spanState = { maxSpan: safeChunk };
   if (endBlock - startBlock < safeChunk) {
-    return await queryWindowWithBisection(contract, filter, startBlock, endBlock);
+    return await queryWindowWithBisection(contract, filter, startBlock, endBlock, spanState);
   }
   const collected = [];
-  for (let cursor = startBlock; cursor <= endBlock; cursor += safeChunk) {
-    const windowEnd = Math.min(endBlock, cursor + safeChunk - 1);
-    const logs = await queryWindowWithBisection(contract, filter, cursor, windowEnd);
+  let cursor = startBlock;
+  while (cursor <= endBlock) {
+    const step = Math.max(1, spanState.maxSpan || safeChunk);
+    const windowEnd = Math.min(endBlock, cursor + step - 1);
+    const logs = await queryWindowWithBisection(contract, filter, cursor, windowEnd, spanState);
     if (logs.length > 0) {
       collected.push(...logs);
     }
+    cursor = windowEnd + 1;
   }
   return collected;
 }

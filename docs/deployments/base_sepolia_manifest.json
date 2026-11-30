@@ -1,0 +1,43 @@
+{
+  "status": "DEPLOYED_LIVE_TESTNET",
+  "network": "baseSepolia",
+  "chainId": 84532,
+  "explorerBaseUrl": "https://sepolia.basescan.org",
+  "blockscoutBaseUrl": "https://base-sepolia.blockscout.com",
+  "frontendUrl": "https://genochain.pages.dev",
+  "singleOriginGatewayUrl": "https://genochain-uit.duckdns.org",
+  "basescanVerification": "7/7 Pass - Verified",
+  "deployedAt": "2026-11-30T15:30:40.870Z",
+  "deployedBlock": 65650850,
+  "contracts": {
+    "GenomicToken": "0xcdeD52239224E86DB77117Ec860e3E74F5598DA0",
+    "GenomicNFT": "0xB632e8128Dc8F0c417a4C3Ed64f5982bA7004B58",
+    "GenomicsRegistry": "0x4F2F4b178A5Faa3b15105ab88b46F78ff2C1b8cC",
+    "GenomicsMetadataStore": "0xF03e54332237A5A1e8158271cd168b8f4d9774d6",
+    "GenomicsEscrowEngine": "0xB6436042029474d4B2bf2e2b3EA9cCaB6910eFE6",
+    "GenomicZkVerifier": "0x8f819D5857Fde0159E26A3bD09c8775868B1aF9e",
+    "GenomicTimelock": "0x063995848f127aCB43d6fD811C89144D420669fc"
+  },
+  "verificationKeyHash": "0x58def4da0f0b911935a00233b1062c60411f09a937ad4d2204d0f232a7847ffd",
+  "postDeployVerification": {
+    "script": "npx hardhat run scripts/deploy/verify_deployment.js --network baseSepolia",
+    "failures": 0,
+    "warnings": 1,
+    "liveProdAxe": {
+      "url": "https://genochain-uit.duckdns.org",
+      "scenarios": 20,
+      "blockingViolations": 0,
+      "overflowFailures": 0
+    }
+  },
+  "sampleLifecycleTransactions": {
+    "registerDatasetTx": "0x61b73354bc9617dbba0e207822d094037c2ac2dbb9f722343c2598f0eae3cf47",
+    "escrowPurchaseTx": "0xcf7a59c745df305c372713173e3b42a62c23caff58629766b6548ba2702afd47",
+    "capsuleDeliveryTx": "0x4f19346becca061e33277e863c0da0458ed9c53e9e9b90dda5e1a882eb999b2b",
+    "escrowSettlementTx": "0xa0f29d24ebfd620bfb8af358a93ab316ee4a175a2dd053c37f1fcc3ecb63466e",
+    "secondaryRoyaltyTx": "0xee2c7068087abdbbe1ce3a8a8f42078d0167cb9532c783fe88d40e0a5eacdcbc",
+    "groth16ZkClaimTx": "0xa0b0948cb09844c462c79661966e56d43cc9a845eb83132ee545109306db8a54",
+    "gdprRevokeTx": "0x99a1ee2d8cdfceebcd32d0b44734b7d95bb26a8de2d80c7e88c95ddfa26b1fe1",
+    "rotateKeyTx": "0xa5e80669b58ccc00ed08c6f0a7e2bfc8188d60199182b3adcf6268cc03e15089"
+  }
+}

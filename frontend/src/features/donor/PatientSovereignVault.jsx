@@ -91,7 +91,7 @@ export default function PatientSovereignVault({
   onUpdateBlindTags,
   onReleaseEscrow
 }) {
-  const { account, signer, contracts, getProviderAndSigner, showToast, refreshBalance, refreshKeyVaultState } = useWeb3();
+  const { account, signer, contracts, researcherKeyPair, getProviderAndSigner, showToast, refreshBalance, refreshKeyVaultState } = useWeb3();
   const { datasets, getLocalizedTitle, fetchOnChainDatasets } = useDatasets();
   const { t, language } = useLanguage();
   const activeAccountRef = useRef(account);
