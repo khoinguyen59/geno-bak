@@ -3,7 +3,7 @@
  * @file verify_circom_r1cs_parity.mjs
  * @description Independent mathematical & cryptographic parity verifier for GenoChain Groth16 artifacts (INV-12 / F05).
  *              Verifies:
- *                1. circuits/genomic_variant_proof.circom AST/equation/constant structure & keccak256 round constants
+ *                1. circuits/genomic_variant_proof.circom regex/structural equation & constant verification & keccak256 round constants
  *                2. Binary iden3 circuits/build/genomic_variant.r1cs header + exact constraint-by-constraint parity
  *                   against the independently parsed .circom specification (370 wires, 366 constraints, 0 slack)
  *                3. Independent witness evaluation A(w)*B(w) === C(w) (mod R_MOD) on valid & tampered vectors
@@ -435,7 +435,15 @@ export function verifyCompiledR1csWitnessParity(compiledR1cs, spec, vectors, opt
     );
     validPassed += 1;
 
-    const tamperWireIndices = [1, 2, 3, 4, 5, compiledR1cs.nWires - 1];
+    const idxPub0 = wireByName?.get("main.variantCommitment") ?? 1;
+    const idxPub1 = wireByName?.get("main.donorTraitBind") ?? 2;
+    const idxPub2 = wireByName?.get("main.domainHash") ?? 3;
+    const idxSecret = wireByName?.get("main.witnessSecret") ?? 4;
+    const idxSecretInv = wireByName?.get("main.witnessSecretInv") ?? 5;
+    const idxDomainBind = wireByName?.get("main.domainBind") ?? (compiledR1cs.nWires - 1);
+    const tamperWireIndices = Array.from(
+      new Set([idxPub0, idxPub1, idxPub2, idxSecret, idxSecretInv, idxDomainBind])
+    );
     for (const wireIdx of tamperWireIndices) {
       const badW = [...w];
       badW[wireIdx] = (badW[wireIdx] + 1n) % R_MOD;
@@ -447,10 +455,10 @@ export function verifyCompiledR1csWitnessParity(compiledR1cs, spec, vectors, opt
       tamperRejected += 1;
     }
 
-    // Zero witnessSecret (`w[4] = 0, w[5] = 0`) MUST violate non-zero inverse gate (`w[4] * w[5] === 1`)
+    // Zero witnessSecret MUST violate non-zero inverse gate (`witnessSecret * witnessSecretInv === 1`)
     const zeroSecretW = [...w];
-    zeroSecretW[4] = 0n;
-    zeroSecretW[5] = 0n;
+    zeroSecretW[idxSecret] = 0n;
+    zeroSecretW[idxSecretInv] = 0n;
     assert(
       !satisfiesAll(zeroSecretW).ok,
       "Zero witnessSecret unexpectedly satisfied compiledR1cs constraints!"

@@ -537,13 +537,15 @@ export async function decryptKeyCapsule(capsuleJson, recipientPrivateKey, option
   }
 
   const cleanHex = capsule.keyCipher.trim().replace(/^0x/i, "");
+  const expectedCipherHexLen = (Number(privKey.algorithm.modulusLength) / 8) * 2;
   if (
-    cleanHex.length < 512 ||
-    cleanHex.length % 2 !== 0 ||
+    cleanHex.length !== expectedCipherHexLen ||
     !/^[0-9a-fA-F]+$/.test(cleanHex) ||
     /^0+$/.test(cleanHex)
   ) {
-    throw new Error("Invalid key capsule: keyCipher must be exactly 512 hex characters for RSA-2048 modulus (or >= 512 non-zero even hex chars per RFC 8017 PKCS #1 v2.2).");
+    throw new Error(
+      `Invalid key capsule: keyCipher must be exactly ${expectedCipherHexLen} non-zero hex chars for RSA-${privKey.algorithm.modulusLength}.`
+    );
   }
 
   const matches = cleanHex.match(/.{1,2}/g);
@@ -648,15 +650,14 @@ export async function decryptKeyCapsule(capsuleJson, recipientPrivateKey, option
     }
     const cleanSumHex = capsule.summaryKeyCipher.trim().replace(/^0x/i, "");
     if (
-      cleanSumHex.length < 512 ||
-      cleanSumHex.length % 2 !== 0 ||
+      cleanSumHex.length !== expectedCipherHexLen ||
       !/^[0-9a-fA-F]+$/.test(cleanSumHex) ||
       /^0+$/.test(cleanSumHex)
     ) {
       throw new Error(
-        "Invalid key capsule: summaryKeyCipher must be valid non-zero RSA-OAEP hex ciphertext (>= 512 hex chars)."
+        `Invalid key capsule: summaryKeyCipher must be exactly ${expectedCipherHexLen} non-zero hex characters for RSA-${privKey.algorithm.modulusLength}.`
       );
-    }
+    }  
     const sumMatches = cleanSumHex.match(/.{1,2}/g);
     const sumCipherBytes = new Uint8Array(sumMatches.map((byte) => parseInt(byte, 16)));
     const decryptedSummaryBuf = await cryptoObj.subtle.decrypt(
@@ -755,7 +756,8 @@ export async function unwrapCohortSearchKeyEnvelope(envelopeInput, recipientPriv
   if (!env || typeof env !== "object" || Array.isArray(env) || env.version !== "GENO-COHORT-SEARCH-KEY-v1") {
     throw new Error("Invalid cohort search key envelope version.");
   }
-  if (typeof env.saltCipherHex !== "string" || !/^[0-9a-fA-F]{512,}$/.test(env.saltCipherHex.trim()) || env.saltCipherHex.trim().length % 2 !== 0) {
+  
+  if (typeof env.saltCipherHex !== "string") {
     throw new Error("Invalid saltCipherHex in cohort search key envelope.");
   }
   let privKey = recipientPrivateKey;
@@ -767,9 +769,20 @@ export async function unwrapCohortSearchKeyEnvelope(envelopeInput, recipientPriv
   } else {
     privKey = assertStrongRsaPrivateKey(privKey);
   }
+  const expectedCipherHexLen = Math.ceil(Number(privKey.algorithm.modulusLength) / 8) * 2;
+  const cleanHex = env.saltCipherHex.trim();
+  if (
+    cleanHex.length !== expectedCipherHexLen ||
+    !/^[0-9a-fA-F]+$/.test(cleanHex) ||
+    /^0+$/.test(cleanHex)
+  ) {
+    throw new Error(
+      `Invalid saltCipherHex in cohort search key envelope: expected ${expectedCipherHexLen} non-zero hex chars for RSA-${privKey.algorithm.modulusLength}.`
+    );
+  }
   const cohortId = typeof env.cohortId === "string" ? env.cohortId.trim() : "";
   const labelBytes = new TextEncoder().encode(`GENO-COHORT-SEARCH-KEY-v1|${cohortId}`);
-  const cleanHex = env.saltCipherHex.trim();
+
   const ctBytes = new Uint8Array(cleanHex.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
   const decBuf = await cryptoObj.subtle.decrypt({ name: "RSA-OAEP", label: labelBytes }, privKey, ctBytes);
   const decView = new Uint8Array(decBuf);
