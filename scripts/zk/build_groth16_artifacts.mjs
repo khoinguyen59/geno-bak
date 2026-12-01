@@ -17,6 +17,7 @@
  *              + multi-party Phase 2 ceremony finalized with a verifiable public random beacon (e.g. drand
  *              or a future Ethereum blockhash) and install the resulting VK via setupVerificationKeyV2().
  */
+import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -183,7 +184,7 @@ function serializeR1csBinary() {
 }
 
 async function main() {
-  const rootDir = path.resolve(".");
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const circomPath = path.join(rootDir, "circuits", "genomic_variant_proof.circom");
   const r1csDir = path.join(rootDir, "circuits", "build");
   const outZkDir = path.join(rootDir, "frontend", "public", "zk");

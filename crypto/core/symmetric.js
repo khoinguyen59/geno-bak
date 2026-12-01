@@ -199,7 +199,7 @@ export function unpackCiphertextPayload(payloadBytes) {
 }
 
 /**
- * Compute the SHA-256 digest of data as an Ethereum-compatible bytes32 hex string (0x...)
+ * Compute the SHA-256 digest of data formatted as a Solidity ABI bytes32 hex string (0x...; distinct from EVM/ZK keccak256)
  * @param {Uint8Array|ArrayBuffer|ArrayBufferView|string} data 
  * @returns {Promise<string>} 0x-prefixed 64-hex character string
  */
