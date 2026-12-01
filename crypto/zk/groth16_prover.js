@@ -695,9 +695,17 @@ export async function generateGroth16ProofWithZkey(params = {}) {
     chainId = 31337,
     vkEpoch = 1,
     standalone = false,
+    expectedZkeySha256 = EXPECTED_ZKEY_SHA256,
+    skipZkeyIntegrityCheck = false,
   } = params;
   if (!snarkjs?.groth16?.prove) {
     throw new Error("snarkjs.groth16.prove is required to generate a Groth16 proof.");
+  }
+  if (
+    !skipZkeyIntegrityCheck &&
+    (zkeySource instanceof Uint8Array || zkeySource instanceof ArrayBuffer || ArrayBuffer.isView(zkeySource))
+  ) {
+    verifyZkeyIntegrity(zkeySource, expectedZkeySha256);
   }
   const parsedBountyId = parseStrictUint256(bountyId, "bountyId", { min: standalone ? 0n : 1n });
   const parsedVkEpoch = parseStrictUint256(vkEpoch, "vkEpoch", { min: 1n });
@@ -716,7 +724,7 @@ export async function generateGroth16ProofWithZkey(params = {}) {
 
   // Use singleThread mode so proving runs cleanly without COOP/COEP SharedArrayBuffer requirements
   // in vite preview browsers and never leaks background worker threads in Node.js.
-  // Scrub private witness bytes in finally so secret preimage material never lingers on the JS heap.
+  // Zero out the binary .wtns buffer in finally to minimize secret exposure window (JS BigInt/string GC remains engine-managed).  
   let snarkProof;
   let publicSignals;
   try {

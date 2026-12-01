@@ -241,10 +241,12 @@ export function encodeWinAnsiBytes(str) {
 export function generateClinicalPdfReport(rawParams = {}) {
   const params = rawParams && typeof rawParams === "object" && !Array.isArray(rawParams) ? rawParams : {};
   const {
-    subjectId = "1000G_KHV_01",
-    disease = "1000 Genomes Project - Population Genomic Variation (KHV Cohort)",
-    gene = "ALDH2",
-    variant = "rs671 (c.1510G>A, p.Glu504Lys)",
+    subjectId = "Unspecified",
+    disease = "Unspecified Genomic Cohort",
+    gene = "Unspecified",
+    variant = "Unspecified",
+    rawDataHash = "",
+    ipfsCid = "",
     date = new Date().toISOString().split("T")[0],
     fontName = "Helvetica",
   } = params;
@@ -258,12 +260,12 @@ export function generateClinicalPdfReport(rawParams = {}) {
     "(MOLECULAR GENOMICS & BIO-INFORMATICS SUMMARY) Tj",
   ];
   let cursorY = 740;
-  const emitWrapped = (rawText, fontSize, gapBefore = 16, lineStep = 14) => {
+  const emitWrapped = (rawText, fontSize, gapBefore = 16, lineStep = 14, minY = 105) => {
     const lines = wrapPdfTextLines(rawText, fontSize, maxWidthPt);
     ops.push(`/F1 ${fontSize} Tf`);
     for (let i = 0; i < lines.length; i++) {
       const step = i === 0 ? gapBefore : lineStep;
-      if (cursorY - step < 48) break;
+      if (cursorY - step < minY) break;
       cursorY -= step;
       ops.push(`0 -${step} Td`);
       ops.push(`(${escapePdfLiteral(lines[i])}) Tj`);
@@ -288,7 +290,13 @@ export function generateClinicalPdfReport(rawParams = {}) {
     emitWrapped(bullets[idx], 10, idx === 0 ? 18 : 16, 14);
   }
 
-  emitWrapped("Integrity Verification: SHA-256 Authenticated Ciphertext on EVM Blockchain", 9, 26, 13);
+  emitWrapped("Notice: For Research Use Only - Not for Clinical Diagnosis.", 9, 22, 12, 54);
+  const cleanHash = safeToString(rawDataHash).trim();
+  const cleanCid = safeToString(ipfsCid).trim();
+  const integrityLine = cleanHash || cleanCid
+    ? `Integrity: SHA-256=${cleanHash || "N/A"} | IPFS CID=${cleanCid || "N/A"}`
+    : "Integrity Verification: SHA-256 Authenticated Ciphertext on EVM Blockchain";
+  emitWrapped(integrityLine, 9, 14, 12, 32);
   ops.push("ET");
   const content = ops.join("\n");
 

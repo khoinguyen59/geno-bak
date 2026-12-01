@@ -1434,7 +1434,7 @@ contract GenomicZkVerifier is GenomicZkBountyStorage, ReentrancyGuard, Ownable2S
         uint256[2] memory vkX
     ) internal view returns (bool) {
         bytes memory input = new bytes(768);
-        uint256 negA1 = P_MOD - (a[1] % P_MOD);
+        uint256 negA1 = a[1] == 0 ? 0 : P_MOD - a[1];
         uint256 ax = a[0];
         uint256 b00 = b[0][0];
         uint256 b01 = b[0][1];

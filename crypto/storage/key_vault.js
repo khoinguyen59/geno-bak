@@ -1529,7 +1529,7 @@ async function deriveVaultKey(
   throw new Error("Signer or password required for secure vault operation.");
 }
 
-async function buildPortableRecords(normAccount, capsules, explicitKeyPair = null) {
+async function buildPortableRecords(normAccount, capsules, explicitKeyPair = null, skippedOut = null) {
   const kp = explicitKeyPair || (await loadPersistentKeyPair(normAccount));
   if (!kp || !kp.privateKey || !Array.isArray(capsules)) return [];
   const portable = [];
@@ -1557,6 +1557,9 @@ async function buildPortableRecords(normAccount, capsules, explicitKeyPair = nul
       }
     } catch {
       // Non-standard or pre-wrapped foreign capsule; keep raw capsule record
+      if (Array.isArray(skippedOut)) {
+        skippedOut.push(item.rawCid);
+      }
     }
   }
   return portable;
@@ -1756,8 +1759,14 @@ export async function exportSovereignKeyVault(params = {}) {
     }
   }
   const buyerCapsules = Array.from(buyerMap.values());
-  const portableRecords = await buildPortableRecords(normAccount, capsules);
-  const portableBuyerRecords = await buildPortableRecords(normAccount, buyerCapsules);
+  const skippedOwnerCids = [];
+  const skippedBuyerCids = [];
+  const portableRecords = await buildPortableRecords(normAccount, capsules, null, skippedOwnerCids);
+  const portableBuyerRecords = await buildPortableRecords(normAccount, buyerCapsules, null, skippedBuyerCids);
+  const skippedCids = [...skippedOwnerCids, ...skippedBuyerCids];
+  if (skippedCids.length > 0) {
+    console.warn(`[key_vault] Skipped ${skippedCids.length} unreadable capsule(s) during vault export:`, skippedCids);
+  }
   const backupDomain = kdfType === "wallet-signature" ? resolveBackupDomain() : undefined;
   const createdAt = Date.now();
   const capsuleCount = capsules.length + buyerCapsules.length;
@@ -1839,7 +1848,12 @@ export async function exportSovereignKeyVault(params = {}) {
   }, null, 2);
   // CRY-02: Do NOT auto-confirm backup before disk save completes! Callers confirm explicitly with `markVaultBackupConfirmed(account, vaultFingerprint)`.
   if (includeMeta === true) {
-    return { payloadJson: exportedPayload, vaultFingerprint };
+    return {
+      payloadJson: exportedPayload,
+      vaultFingerprint,
+      skippedCapsuleCount: skippedCids.length,
+      skippedCids,
+    };
   }
   return exportedPayload;
 }
@@ -1973,12 +1987,14 @@ export async function importSovereignKeyVault(params = {}) {
     payload.portableBuyerRecords || [],
     { preserveActiveAccount: true }
   );
+  let restoredCohortSaltsCount = 0;
   if (Array.isArray(payload.cohortSalts)) {
     for (const item of payload.cohortSalts) {
       if (item && item.scopeId && typeof item.salt === "string" && item.salt.trim()) {
         try {
           await persistCohortBlindSaltAsync(norm, item.scopeId, item.salt, item.entries || []);
-        } catch {}
+          restoredCohortSaltsCount += 1;
+        } catch { /* skip failed salt record */ }
       }
     }
   }
@@ -1988,7 +2004,7 @@ export async function importSovereignKeyVault(params = {}) {
     buyerRestoredCount: restoredBuyerCids.length,
     rawCids: restoredCids,
     buyerCids: restoredBuyerCids,
-    restoredCohortSaltsCount: Array.isArray(payload.cohortSalts) ? payload.cohortSalts.length : 0,
+    restoredCohortSaltsCount,
     keyRotated,
     requiresPublicKeyReRegistration: keyRotated,
   };
@@ -2331,12 +2347,14 @@ export async function restoreWalletKeyBackup(signer, account, backupData, option
     portableBuyerRecords || [],
     { preserveActiveAccount: true }
   );
+  let restoredCohortSaltsCount = 0;
   if (Array.isArray(parsed.cohortSalts)) {
     for (const item of parsed.cohortSalts) {
       if (item && item.scopeId && typeof item.salt === "string" && item.salt.trim()) {
         try {
           await persistCohortBlindSaltAsync(norm, item.scopeId, item.salt, item.entries || []);
-        } catch {}
+          restoredCohortSaltsCount += 1;
+        } catch { /* skip failed salt record */ }
       }
     }
   }
@@ -2349,7 +2367,7 @@ export async function restoreWalletKeyBackup(signer, account, backupData, option
     restoredCount: restoredCids.length + restoredBuyerCids.length,
     ownerRestoredCount: restoredCids.length,
     buyerRestoredCount: restoredBuyerCids.length,
-    restoredCohortSaltsCount: Array.isArray(parsed.cohortSalts) ? parsed.cohortSalts.length : 0,
+    restoredCohortSaltsCount,
     rawCids: restoredCids,
     buyerCids: restoredBuyerCids
   };
