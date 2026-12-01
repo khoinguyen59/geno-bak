@@ -609,7 +609,6 @@ contract GenomicZkVerifier is GenomicZkBountyStorage, ReentrancyGuard, Ownable2S
         uint256 maxClaims,
         uint256 durationSeconds
     ) internal {
-        if (vkEpoch == 0) revert InvalidZkProof();
         bytes calldata descBytes = bytes(traitDescription);
         uint256 descLen = descBytes.length;
         if (
